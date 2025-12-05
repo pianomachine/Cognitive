@@ -1,0 +1,784 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Brain, 
+  Target, 
+  Zap, 
+  BookOpen, 
+  Activity, 
+  ArrowRight, 
+  Plus, 
+  Trash2, 
+  CheckCircle, 
+  XCircle, 
+  Save, 
+  ChevronRight, 
+  ChevronDown,
+  LayoutDashboard,
+  Database,
+  Search,
+  ArrowLeft,
+  PenTool,
+  Library,
+  Lightbulb,
+  GitBranch,
+  ExternalLink,
+  MoreHorizontal,
+  CornerUpLeft,
+  FlaskConical,
+  History,
+  X
+} from 'lucide-react';
+
+/**
+ * 型定義
+ */
+
+// ログの種類
+type LogType = 'success' | 'failure';
+
+// 思考ログ
+interface ThoughtLog {
+  id: string;
+  date: string;
+  content: string;
+  type: LogType;
+  analysis: string;
+  outcome: string;
+  tags: string[];
+  // 紐付け用ID (New)
+  linkedQuestId?: string;
+  linkedItemId?: string; 
+}
+
+// 知識アセット
+interface KnowledgeAsset {
+  id: string;
+  title: string;
+  content: string;
+  category: 'reproducibility' | 'definition' | 'hypothesis';
+  relatedTags: string[];
+  createdAt: string;
+}
+
+// クエスト内の個別アイテム（定義・収集・仮説の一つ一つ）
+interface QuestItem {
+  id: string;
+  content: string;
+  createdQuestId?: string; // このアイテムから派生したサブクエストID
+  isCompleted?: boolean;
+}
+
+// クエスト
+interface Quest {
+  id: string;
+  title: string;
+  objective: string;
+  status: 'active' | 'completed';
+  parentId?: string; // 親クエストID（サブクエストの場合）
+  
+  // 新しいリスト構造
+  definitionItems: QuestItem[];
+  collectionItems: QuestItem[];
+  hypothesisItems: QuestItem[];
+
+  // 互換性維持のための古いフィールド（表示はするがメインはリストへ移行）
+  definition?: string;
+  collection?: string;
+  hypothesisMemo?: string;
+  hypotheses?: string[]; 
+}
+
+// ロギングコンテキスト（どの仮説を検証中か）
+interface LoggingContext {
+  questId: string;
+  questTitle: string;
+  itemId: string;
+  itemContent: string;
+}
+
+/**
+ * メインコンポーネント
+ */
+export default function CognitiveOS() {
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'logger' | 'assets' | 'quests'>('dashboard');
+  
+  // データステート
+  const [logs, setLogs] = useState<ThoughtLog[]>([]);
+  const [assets, setAssets] = useState<KnowledgeAsset[]>([]);
+  const [quests, setQuests] = useState<Quest[]>([]);
+  
+  // コンテキストステート (New)
+  const [loggingContext, setLoggingContext] = useState<LoggingContext | null>(null);
+
+  // 初期ロード
+  useEffect(() => {
+    const savedLogs = localStorage.getItem('cognitive_os_logs');
+    const savedAssets = localStorage.getItem('cognitive_os_assets');
+    const savedQuests = localStorage.getItem('cognitive_os_quests');
+
+    if (savedLogs) setLogs(JSON.parse(savedLogs));
+    if (savedAssets) setAssets(JSON.parse(savedAssets));
+    
+    if (savedQuests) {
+      // マイグレーション
+      const loadedQuests: Quest[] = JSON.parse(savedQuests);
+      const migratedQuests = loadedQuests.map(q => ({
+        ...q,
+        definitionItems: q.definitionItems || [],
+        collectionItems: q.collectionItems || [],
+        hypothesisItems: q.hypothesisItems || []
+      }));
+      setQuests(migratedQuests);
+    }
+  }, []);
+
+  // データ保存
+  useEffect(() => {
+    localStorage.setItem('cognitive_os_logs', JSON.stringify(logs));
+  }, [logs]);
+
+  useEffect(() => {
+    localStorage.setItem('cognitive_os_assets', JSON.stringify(assets));
+  }, [assets]);
+
+  useEffect(() => {
+    localStorage.setItem('cognitive_os_quests', JSON.stringify(quests));
+  }, [quests]);
+
+  /**
+   * Helper: 検証アクションの開始
+   */
+  const startVerification = (quest: Quest, item: QuestItem) => {
+    setLoggingContext({
+      questId: quest.id,
+      questTitle: quest.title,
+      itemId: item.id,
+      itemContent: item.content
+    });
+    setActiveTab('logger');
+  };
+
+  /**
+   * コンポーネント: サイドバー
+   */
+  const Sidebar = () => (
+    <div className="w-20 md:w-64 bg-slate-900 border-r border-slate-800 flex flex-col h-screen fixed left-0 top-0 z-10 text-slate-300">
+      <div className="p-4 md:p-6 flex items-center justify-center md:justify-start gap-3 border-b border-slate-800">
+        <Brain className="w-8 h-8 text-emerald-400" />
+        <span className="hidden md:block font-bold text-xl tracking-wider text-white">COGNITIVE<br/><span className="text-emerald-400 text-sm">OS v1.5</span></span>
+      </div>
+      
+      <nav className="flex-1 py-6 flex flex-col gap-2 px-2 md:px-4">
+        <NavButton tab="dashboard" icon={<LayoutDashboard />} label="Dashboard" />
+        <NavButton tab="quests" icon={<Target />} label="Quests (問い)" />
+        <NavButton tab="logger" icon={<Activity />} label="Action Log" />
+        <NavButton tab="assets" icon={<Database />} label="Knowledge Assets" />
+      </nav>
+    </div>
+  );
+
+  const NavButton = ({ tab, icon, label }: { tab: any, icon: any, label: string }) => (
+    <button
+      onClick={() => setActiveTab(tab)}
+      className={`flex items-center gap-3 p-3 rounded-lg transition-all duration-200 group
+        ${activeTab === tab 
+          ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' 
+          : 'hover:bg-slate-800 text-slate-400 hover:text-white'}`}
+    >
+      <div className={`${activeTab === tab ? 'text-emerald-400' : 'group-hover:text-white'}`}>{icon}</div>
+      <span className="hidden md:block font-medium">{label}</span>
+    </button>
+  );
+
+  /**
+   * コンポーネント: ダッシュボード
+   */
+  const DashboardView = () => {
+    const recentLogs = logs.slice(0, 5);
+    const successCount = logs.filter(l => l.type === 'success').length;
+    const failureCount = logs.filter(l => l.type === 'failure').length;
+    const assetCount = assets.length;
+
+    return (
+      <div className="space-y-8 animate-in fade-in duration-500">
+        <div className="flex flex-col gap-2">
+          <h1 className="text-3xl font-bold text-white">Cockpit</h1>
+          <p className="text-slate-400">思考のOSへようこそ。現在の状態関数を確認します。</p>
+        </div>
+
+        {/* Stats */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <StatCard title="Total Actions" value={logs.length.toString()} sub={`${successCount} Success / ${failureCount} Failure`} icon={<Zap className="text-yellow-400" />} />
+          <StatCard title="Zip化された資産" value={assetCount.toString()} sub="再現性・定義・仮説" icon={<BookOpen className="text-blue-400" />} />
+          <StatCard title="Active Quests" value={quests.filter(q => q.status === 'active').length.toString()} sub="現在進行中の問い" icon={<Target className="text-emerald-400" />} />
+        </div>
+
+        {/* Quick Actions & Recent */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
+            <h2 className="text-xl font-bold text-white mb-4 flex items-center gap-2">
+              <Activity className="w-5 h-5 text-emerald-400" /> Recent Actions
+            </h2>
+            <div className="space-y-4">
+              {recentLogs.length === 0 && <p className="text-slate-500 italic">まだログがありません。</p>}
+              {recentLogs.map(log => (
+                <div key={log.id} className="flex items-start gap-3 p-3 bg-slate-800/50 rounded-lg border border-slate-700/50">
+                  {log.type === 'success' ? <CheckCircle className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" /> : <XCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />}
+                  <div>
+                    <p className="text-slate-200 font-medium">{log.content}</p>
+                    <p className="text-xs text-slate-500 mt-1">{log.date} - {log.outcome}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button onClick={() => setActiveTab('logger')} className="w-full mt-4 py-2 text-sm text-slate-400 hover:text-emerald-400 transition-colors border border-dashed border-slate-700 rounded-lg hover:border-emerald-400/50">
+              全てのログを見る / 新規記録
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const StatCard = ({ title, value, sub, icon }: any) => (
+    <div className="bg-slate-900 p-6 rounded-xl border border-slate-800 flex items-center justify-between">
+      <div>
+        <p className="text-slate-400 text-sm font-medium mb-1">{title}</p>
+        <p className="text-3xl font-bold text-white">{value}</p>
+        <p className="text-slate-500 text-xs mt-1">{sub}</p>
+      </div>
+      <div className="p-3 bg-slate-800 rounded-lg">
+        {icon}
+      </div>
+    </div>
+  );
+
+  /**
+   * コンポーネント: ロガー（行動記録 & 昇華）
+   */
+  const LoggerView = () => {
+    const [inputContent, setInputContent] = useState('');
+    const [inputType, setInputType] = useState<LogType>('success');
+    const [inputAnalysis, setInputAnalysis] = useState('');
+    const [inputOutcome, setInputOutcome] = useState('');
+
+    const handleSave = () => {
+      if (!inputContent || !inputOutcome) return;
+      const newLog: ThoughtLog = {
+        id: Date.now().toString(),
+        date: new Date().toLocaleString(),
+        content: inputContent,
+        type: inputType,
+        analysis: inputAnalysis,
+        outcome: inputOutcome,
+        tags: [],
+        // コンテキストがある場合は紐付け
+        linkedQuestId: loggingContext?.questId,
+        linkedItemId: loggingContext?.itemId
+      };
+      setLogs([newLog, ...logs]);
+      
+      // 資産への自動登録
+      const category = inputType === 'success' ? 'reproducibility' : 'hypothesis';
+      const titlePrefix = inputType === 'success' ? '再現性' : '課題';
+      const newAsset: KnowledgeAsset = {
+        id: Date.now().toString() + '_asset',
+        title: `${titlePrefix}: ${inputContent}`,
+        content: `【分析】${inputAnalysis}\n【${titlePrefix === '再現性' ? 'ルール' : '仮説'}】${inputOutcome}\n\n[Related to]: ${loggingContext ? `Quest: ${loggingContext.questTitle} / Hyp: ${loggingContext.itemContent}` : 'N/A'}`,
+        category,
+        relatedTags: [],
+        createdAt: new Date().toISOString()
+      };
+      setAssets([newAsset, ...assets]);
+
+      // Reset
+      setInputContent('');
+      setInputAnalysis('');
+      setInputOutcome('');
+      // コンテキストのクリア（連続投稿したい場合もあるので、確認ダイアログがあればベストだが、ここでは一度クリアする）
+      setLoggingContext(null);
+    };
+
+    return (
+      <div className="max-w-4xl mx-auto space-y-8 animate-in slide-in-from-bottom-4 duration-500">
+         <div className="flex flex-col gap-2">
+          <h1 className="text-3xl font-bold text-white">Action & Analysis</h1>
+          <p className="text-slate-400">行動の結果を記録し、「再現性」または「課題」に昇華させます。</p>
+        </div>
+
+        {/* Logging Context Banner */}
+        {loggingContext && (
+          <div className="bg-blue-900/30 border border-blue-500/50 rounded-xl p-4 flex justify-between items-center animate-pulse-slow">
+            <div className="flex items-center gap-3">
+              <div className="bg-blue-500 p-2 rounded-full text-white">
+                <FlaskConical className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-blue-200 text-xs font-bold uppercase tracking-wider">Verifying Hypothesis</p>
+                <p className="text-white font-medium">{loggingContext.itemContent}</p>
+                <p className="text-blue-300/70 text-xs">Quest: {loggingContext.questTitle}</p>
+              </div>
+            </div>
+            <button 
+              onClick={() => setLoggingContext(null)} 
+              className="p-2 hover:bg-blue-900/50 rounded-lg text-blue-300 hover:text-white transition-colors"
+              title="Cancel Context"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        )}
+
+        <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-xl shadow-slate-950/50">
+          <div className="flex gap-4 mb-6">
+            <button onClick={() => setInputType('success')} className={`flex-1 py-3 rounded-lg font-bold flex items-center justify-center gap-2 transition-all ${inputType === 'success' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-400'}`}><CheckCircle className="w-5 h-5" /> Success</button>
+            <button onClick={() => setInputType('failure')} className={`flex-1 py-3 rounded-lg font-bold flex items-center justify-center gap-2 transition-all ${inputType === 'failure' ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-400'}`}><XCircle className="w-5 h-5" /> Failure</button>
+          </div>
+          <div className="space-y-4">
+            <input value={inputContent} onChange={(e) => setInputContent(e.target.value)} placeholder="事象 (What happened?)" className="w-full bg-slate-800 border border-slate-700 rounded-lg p-3 text-white focus:border-emerald-500" />
+            <textarea value={inputAnalysis} onChange={(e) => setInputAnalysis(e.target.value)} placeholder="分析・要因 (Why?)" className="w-full bg-slate-800 border border-slate-700 rounded-lg p-3 text-white focus:border-emerald-500 h-24" />
+            <textarea value={inputOutcome} onChange={(e) => setInputOutcome(e.target.value)} placeholder={inputType === 'success' ? "汎用的なルール・関数" : "次の仮説・改善策"} className="w-full bg-slate-800/50 border border-slate-700 rounded-lg p-3 text-emerald-400 h-20" />
+            <div className="flex justify-end pt-2"><button onClick={handleSave} disabled={!inputContent || !inputOutcome} className="bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-bold py-2 px-6 rounded-lg flex items-center gap-2"><Save className="w-4 h-4" /> 記録</button></div>
+          </div>
+        </div>
+
+        {/* Log Stream */}
+        <div className="space-y-4">
+          <h2 className="text-xl font-bold text-white flex items-center gap-2 border-b border-slate-800 pb-2">Log Stream</h2>
+          {logs.map((log) => (
+            <div key={log.id} className="bg-slate-900 border border-slate-800 rounded-lg p-4 hover:border-slate-700 transition-colors">
+              <div className="flex justify-between items-start mb-2">
+                <div className="flex items-center gap-3">
+                  <span className={`p-1 rounded-full ${log.type === 'success' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}`}>
+                    {log.type === 'success' ? <CheckCircle className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+                  </span>
+                  <span className="text-sm text-slate-500 font-mono">{log.date}</span>
+                </div>
+                <button onClick={() => setLogs(logs.filter(l => l.id !== log.id))} className="text-slate-600 hover:text-rose-400 transition-colors"><Trash2 className="w-4 h-4" /></button>
+              </div>
+              <p className="text-white font-medium mb-2">{log.content}</p>
+              {log.linkedItemId && (
+                 <div className="mb-2 inline-flex items-center gap-1 text-xs bg-blue-900/30 text-blue-300 px-2 py-0.5 rounded border border-blue-900/50">
+                    <FlaskConical className="w-3 h-3" /> Linked to Hypothesis
+                 </div>
+              )}
+              <div className="pl-4 border-l-2 border-slate-700 space-y-1">
+                <p className="text-sm text-slate-400">分析: {log.analysis}</p>
+                <p className={`text-sm font-bold ${log.type === 'success' ? 'text-emerald-400' : 'text-rose-400'}`}>→ {log.outcome}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  /**
+   * コンポーネント: 資産（知識グラフ）
+   */
+  const AssetsView = () => {
+    // ... (前回の実装と同じ)
+    const [searchTerm, setSearchTerm] = useState('');
+    const [filter, setFilter] = useState<'all' | 'reproducibility' | 'definition' | 'hypothesis'>('all');
+    const filteredAssets = assets.filter(a => {
+      return (a.title.toLowerCase().includes(searchTerm.toLowerCase()) || a.content.toLowerCase().includes(searchTerm.toLowerCase())) &&
+             (filter === 'all' || a.category === filter);
+    });
+
+    return (
+      <div className="max-w-4xl mx-auto space-y-6 animate-in fade-in duration-500">
+         <div className="flex flex-col gap-2">
+          <h1 className="text-3xl font-bold text-white">Knowledge Assets</h1>
+          <p className="text-slate-400">ZIP化された成長のアーカイブ。</p>
+        </div>
+        <div className="flex gap-4 mb-4">
+           <input value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} placeholder="Search..." className="flex-1 bg-slate-900 border border-slate-800 rounded-lg py-2 px-4 text-white" />
+        </div>
+        <div className="grid grid-cols-1 gap-4">
+          {filteredAssets.map(asset => (
+            <div key={asset.id} className="bg-slate-900 border border-slate-800 rounded-xl p-6">
+              <div className="flex justify-between mb-2">
+                 <span className={`text-xs px-2 py-1 rounded border ${asset.category === 'reproducibility' ? 'text-emerald-400 border-emerald-900' : 'text-purple-400 border-purple-900'}`}>{asset.category}</span>
+                 <span className="text-slate-500 text-xs">{new Date(asset.createdAt).toLocaleDateString()}</span>
+              </div>
+              <h3 className="text-lg font-bold text-white">{asset.title}</h3>
+              <p className="text-slate-400 text-sm mt-2 whitespace-pre-wrap">{asset.content}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  /**
+   * コンポーネント: クエスト（問い）
+   */
+  const QuestsView = () => {
+    const [selectedQuest, setSelectedQuest] = useState<Quest | null>(null);
+    const [newQuestTitle, setNewQuestTitle] = useState('');
+    const [newQuestObjective, setNewQuestObjective] = useState('');
+
+    const addQuest = () => {
+      if (!newQuestTitle) return;
+      const quest: Quest = {
+        id: Date.now().toString(),
+        title: newQuestTitle,
+        objective: newQuestObjective,
+        status: 'active',
+        hypotheses: [],
+        definitionItems: [],
+        collectionItems: [],
+        hypothesisItems: []
+      };
+      setQuests([quest, ...quests]);
+      setNewQuestTitle('');
+      setNewQuestObjective('');
+    };
+
+    const deleteQuest = (id: string) => {
+       setQuests(quests.filter(q => q.id !== id));
+       if (selectedQuest?.id === id) setSelectedQuest(null);
+    };
+
+    const deriveSubQuest = (parentQuestId: string, hypothesisItem: QuestItem) => {
+      const newQuestId = Date.now().toString();
+      const newQuest: Quest = {
+        id: newQuestId,
+        title: `[派生] ${hypothesisItem.content}`,
+        objective: '', 
+        status: 'active',
+        parentId: parentQuestId,
+        hypotheses: [],
+        definitionItems: [],
+        collectionItems: [],
+        hypothesisItems: []
+      };
+      const updatedQuests = quests.map(q => {
+        if (q.id === parentQuestId) {
+          return {
+            ...q,
+            hypothesisItems: q.hypothesisItems.map(item => 
+              item.id === hypothesisItem.id ? { ...item, createdQuestId: newQuestId } : item
+            )
+          };
+        }
+        return q;
+      });
+      setQuests([newQuest, ...updatedQuests]);
+      setSelectedQuest(newQuest);
+    };
+
+    // アイテム追加・削除・編集コンポーネント
+    const DrillDownSection = ({ 
+      title, description, items, colorClass, icon, onAdd, onDelete, onDerive, onVerify, relatedLogs 
+    }: {
+      title: string,
+      description: string,
+      items: QuestItem[],
+      colorClass: string,
+      icon: any,
+      onAdd: (text: string) => void,
+      onDelete: (id: string) => void,
+      onDerive?: (item: QuestItem) => void,
+      onVerify?: (item: QuestItem) => void,
+      relatedLogs?: ThoughtLog[]
+    }) => {
+      const [newItemText, setNewItemText] = useState('');
+      const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
+
+      return (
+        <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 flex flex-col h-full">
+          <div className="mb-4">
+             <h3 className={`${colorClass} font-bold flex items-center gap-2 text-lg`}>
+              {icon} {title}
+            </h3>
+            <p className="text-xs text-slate-500 mt-1">{description}</p>
+          </div>
+
+          <div className="flex-1 space-y-2 overflow-y-auto max-h-[400px] mb-4 pr-1">
+            {items.map(item => {
+              const itemLogs = relatedLogs ? relatedLogs.filter(l => l.linkedItemId === item.id) : [];
+              
+              return (
+              <div key={item.id} className="group bg-slate-950 border border-slate-800 rounded-lg p-3 hover:border-slate-700 transition-all">
+                <div className="flex items-start gap-3">
+                  <div className={`mt-1.5 w-1.5 h-1.5 rounded-full ${colorClass.replace('text-', 'bg-')}`}></div>
+                  <div className="flex-1">
+                    <p className="text-slate-200 text-sm leading-relaxed whitespace-pre-wrap">{item.content}</p>
+                    
+                    {/* 派生済みリンク */}
+                    {item.createdQuestId && (
+                      <button 
+                        onClick={() => {
+                          const target = quests.find(q => q.id === item.createdQuestId);
+                          if(target) setSelectedQuest(target);
+                        }}
+                        className="mt-2 text-xs flex items-center gap-1 text-emerald-400 bg-emerald-900/20 px-2 py-1 rounded hover:bg-emerald-900/40 transition-colors"
+                      >
+                        <GitBranch className="w-3 h-3" />
+                        Derived Quest: {quests.find(q => q.id === item.createdQuestId)?.title || 'Unknown Quest'}
+                      </button>
+                    )}
+
+                    {/* ログ履歴トグルボタン (ログがある場合のみ) */}
+                    {itemLogs.length > 0 && (
+                      <button 
+                         onClick={() => setExpandedItemId(expandedItemId === item.id ? null : item.id)}
+                         className="mt-2 text-xs flex items-center gap-1 text-blue-400 hover:text-blue-300 transition-colors"
+                      >
+                         <History className="w-3 h-3" />
+                         {itemLogs.length} Verified Logs {expandedItemId === item.id ? <ChevronDown className="w-3 h-3"/> : <ChevronRight className="w-3 h-3"/>}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* アクションボタン */}
+                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    {onVerify && (
+                       <button
+                         onClick={() => onVerify(item)}
+                         title="この仮説を手段として検証する (Action Logへ)"
+                         className="p-1.5 text-slate-500 hover:text-blue-400 hover:bg-slate-800 rounded transition-colors"
+                       >
+                         <FlaskConical className="w-4 h-4" />
+                       </button>
+                    )}
+                    {onDerive && !item.createdQuestId && (
+                      <button 
+                        onClick={() => onDerive(item)}
+                        title="この仮説からサブクエストを派生させる"
+                        className="p-1.5 text-slate-500 hover:text-emerald-400 hover:bg-slate-800 rounded transition-colors"
+                      >
+                        <GitBranch className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button 
+                      onClick={() => onDelete(item.id)}
+                      className="p-1.5 text-slate-500 hover:text-rose-500 hover:bg-slate-800 rounded transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                
+                {/* ログ履歴展開表示 */}
+                {expandedItemId === item.id && itemLogs.length > 0 && (
+                  <div className="mt-3 pl-4 border-l-2 border-slate-800 space-y-2 animate-in slide-in-from-top-2">
+                    {itemLogs.map(log => (
+                      <div key={log.id} className="text-xs bg-slate-900 p-2 rounded border border-slate-800">
+                        <div className="flex items-center gap-2 mb-1">
+                          {log.type === 'success' ? <CheckCircle className="w-3 h-3 text-emerald-500" /> : <XCircle className="w-3 h-3 text-rose-500" />}
+                          <span className="text-slate-500">{log.date}</span>
+                        </div>
+                        <p className="text-slate-300">{log.content}</p>
+                        <p className="text-slate-500 mt-1">→ {log.outcome}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )})} 
+            {items.length === 0 && <p className="text-slate-600 italic text-sm text-center py-4">No items yet. Add one below.</p>}
+          </div>
+
+          <div className="mt-auto">
+            <div className="flex gap-2">
+              <input 
+                value={newItemText}
+                onChange={(e) => setNewItemText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { onAdd(newItemText); setNewItemText(''); } }}
+                placeholder="Add new item..."
+                className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+              />
+              <button 
+                onClick={() => { onAdd(newItemText); setNewItemText(''); }}
+                disabled={!newItemText}
+                className="bg-slate-800 hover:bg-emerald-600 hover:text-white text-slate-400 p-2 rounded-lg transition-colors disabled:opacity-50"
+              >
+                <Plus className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // 詳細ビュー
+    if (selectedQuest) {
+      const hasLegacyData = selectedQuest.definition || selectedQuest.collection || selectedQuest.hypothesisMemo;
+      const parentQuest = selectedQuest.parentId ? quests.find(q => q.id === selectedQuest.parentId) : null;
+
+      return (
+        <div className="max-w-6xl mx-auto space-y-6 animate-in slide-in-from-right duration-300">
+          {parentQuest && (
+             <button 
+               onClick={() => setSelectedQuest(parentQuest)}
+               className="flex items-center gap-2 text-sm text-slate-500 hover:text-emerald-400 transition-colors mb-2 group"
+             >
+               <CornerUpLeft className="w-4 h-4 group-hover:-translate-y-0.5 group-hover:-translate-x-0.5 transition-transform" />
+               <span className="font-mono">Parent: {parentQuest.title}</span>
+             </button>
+          )}
+
+          <div className="flex items-start gap-4 mb-6 border-b border-slate-800 pb-6">
+            <button 
+              onClick={() => setSelectedQuest(null)}
+              className="mt-1 p-2 bg-slate-800 rounded-full hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="flex-1 space-y-2">
+              <div className="flex items-center gap-3 mb-1">
+                {selectedQuest.parentId && <span className="text-xs bg-slate-800 text-slate-400 px-2 py-0.5 rounded flex items-center gap-1 shrink-0"><GitBranch className="w-3 h-3" /> Sub-Quest</span>}
+                <input
+                  value={selectedQuest.title}
+                  onChange={(e) => {
+                    const updated = { ...selectedQuest, title: e.target.value };
+                    setQuests(quests.map(q => q.id === selectedQuest.id ? updated : q));
+                    setSelectedQuest(updated);
+                  }}
+                  className="text-2xl font-bold text-white bg-transparent border-none focus:ring-0 focus:outline-none w-full p-0 border-b border-transparent focus:border-emerald-500 transition-colors"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-emerald-400 font-mono text-sm shrink-0">Objective:</span>
+                <input
+                  value={selectedQuest.objective}
+                  onChange={(e) => {
+                    const updated = { ...selectedQuest, objective: e.target.value };
+                    setQuests(quests.map(q => q.id === selectedQuest.id ? updated : q));
+                    setSelectedQuest(updated);
+                  }}
+                  placeholder="Click to set objective function..."
+                  className="text-emerald-400 font-mono text-sm bg-transparent border-none focus:ring-0 focus:outline-none w-full p-0 placeholder-emerald-400/30 border-b border-transparent focus:border-emerald-500/50 transition-colors"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 h-[600px]">
+            <DrillDownSection 
+              title="定義 (Definition)" 
+              description="「○○における理解とは？」を定義。ゴールを明確にする。"
+              items={selectedQuest.definitionItems || []}
+              colorClass="text-blue-400"
+              icon={<PenTool className="w-5 h-5" />}
+              onAdd={(text) => {
+                const updated = { ...selectedQuest, definitionItems: [...(selectedQuest.definitionItems || []), { id: Date.now().toString(), content: text }] };
+                setQuests(quests.map(q => q.id === selectedQuest.id ? updated : q));
+                setSelectedQuest(updated);
+              }}
+              onDelete={(id) => {
+                const updated = { ...selectedQuest, definitionItems: selectedQuest.definitionItems.filter(i => i.id !== id) };
+                setQuests(quests.map(q => q.id === selectedQuest.id ? updated : q));
+                setSelectedQuest(updated);
+              }}
+            />
+            <DrillDownSection 
+              title="収集 (Collection)" 
+              description="過去ログ、ネット、本。インプットの断片を集める。"
+              items={selectedQuest.collectionItems || []}
+              colorClass="text-purple-400"
+              icon={<Library className="w-5 h-5" />}
+              onAdd={(text) => {
+                const updated = { ...selectedQuest, collectionItems: [...(selectedQuest.collectionItems || []), { id: Date.now().toString(), content: text }] };
+                setQuests(quests.map(q => q.id === selectedQuest.id ? updated : q));
+                setSelectedQuest(updated);
+              }}
+              onDelete={(id) => {
+                const updated = { ...selectedQuest, collectionItems: selectedQuest.collectionItems.filter(i => i.id !== id) };
+                setQuests(quests.map(q => q.id === selectedQuest.id ? updated : q));
+                setSelectedQuest(updated);
+              }}
+            />
+            {/* Hypothesis Section with Logs & Verify */}
+            <DrillDownSection 
+              title="仮説 (Hypothesis)" 
+              description="「何ができていれば？」からの逆算。ここから更に問いを派生。"
+              items={selectedQuest.hypothesisItems || []}
+              colorClass="text-yellow-400"
+              icon={<Lightbulb className="w-5 h-5" />}
+              relatedLogs={logs} // ログを渡す
+              onAdd={(text) => {
+                const updated = { ...selectedQuest, hypothesisItems: [...(selectedQuest.hypothesisItems || []), { id: Date.now().toString(), content: text }] };
+                setQuests(quests.map(q => q.id === selectedQuest.id ? updated : q));
+                setSelectedQuest(updated);
+              }}
+              onDelete={(id) => {
+                const updated = { ...selectedQuest, hypothesisItems: selectedQuest.hypothesisItems.filter(i => i.id !== id) };
+                setQuests(quests.map(q => q.id === selectedQuest.id ? updated : q));
+                setSelectedQuest(updated);
+              }}
+              onDerive={(item) => deriveSubQuest(selectedQuest.id, item)}
+              onVerify={(item) => startVerification(selectedQuest, item)} // 検証アクション
+            />
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="max-w-4xl mx-auto space-y-8 animate-in slide-in-from-right duration-500">
+         <div className="flex flex-col gap-2">
+          <h1 className="text-3xl font-bold text-white">Quests (問い)</h1>
+          <p className="text-slate-400">人は自分の立てた「問いの方向」にしか進めない。目的関数をセットする。</p>
+        </div>
+        {/* New Quest Form omitted for brevity but exists */}
+        <div className="bg-gradient-to-r from-slate-900 to-slate-800 border border-slate-700 rounded-xl p-6">
+          <h3 className="text-emerald-400 font-bold mb-4 flex items-center gap-2">
+            <Plus className="w-4 h-4" /> 新しい問いを立てる
+          </h3>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">The Question (問い)</label>
+                <input value={newQuestTitle} onChange={(e) => setNewQuestTitle(e.target.value)} placeholder="例: ○○において、○○するには？" className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-white mt-1 focus:border-emerald-500 focus:outline-none" />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Objective (目的関数)</label>
+                <input value={newQuestObjective} onChange={(e) => setNewQuestObjective(e.target.value)} placeholder="何を最大化する？" className="w-full bg-slate-950 border border-slate-700 rounded p-2 text-white mt-1 focus:border-emerald-500 focus:outline-none" />
+              </div>
+            </div>
+            <button onClick={addQuest} disabled={!newQuestTitle} className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 px-4 rounded w-full transition-colors">Start Quest</button>
+          </div>
+        </div>
+        {/* Active Quests */}
+        <div className="grid gap-4">
+          {quests.map(quest => (
+            <div key={quest.id} className="bg-slate-900 border border-slate-800 rounded-xl p-6 relative overflow-hidden group hover:border-emerald-500/50 transition-all cursor-pointer" onClick={() => setSelectedQuest(quest)}>
+              <div className="absolute top-0 left-0 w-1 h-full bg-emerald-500"></div>
+              <div className="flex justify-between items-start">
+                <div>
+                   <div className="flex items-center gap-2 mb-1">
+                     {quest.parentId && <GitBranch className="w-4 h-4 text-slate-500" />}
+                     <h3 className="text-xl font-bold text-white group-hover:text-emerald-300 transition-colors">{quest.title}</h3>
+                   </div>
+                   <p className="text-emerald-400 text-sm font-mono mb-4">Objective: {quest.objective}</p>
+                   <div className="flex gap-4 text-xs text-slate-500">
+                      <span className="flex items-center gap-1"><PenTool className="w-3 h-3" /> {quest.definitionItems?.length || 0}</span>
+                      <span className="flex items-center gap-1"><Library className="w-3 h-3" /> {quest.collectionItems?.length || 0}</span>
+                      <span className="flex items-center gap-1"><Lightbulb className="w-3 h-3" /> {quest.hypothesisItems?.length || 0}</span>
+                   </div>
+                </div>
+                <button onClick={(e) => { e.stopPropagation(); deleteQuest(quest.id); }} className="text-slate-600 hover:text-rose-500 p-2"><Trash2 className="w-5 h-5" /></button>
+              </div>
+              <div className="mt-4 flex items-center gap-2 text-sm text-slate-400 group-hover:text-emerald-400"><span>Click to Drill Down</span><ArrowRight className="w-4 h-4" /></div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-200 font-sans selection:bg-emerald-500/30">
+      <Sidebar />
+      <main className="ml-20 md:ml-64 p-4 md:p-8 min-h-screen">
+        {activeTab === 'dashboard' && <DashboardView />}
+        {activeTab === 'logger' && <LoggerView />}
+        {activeTab === 'assets' && <AssetsView />}
+        {activeTab === 'quests' && <QuestsView />}
+      </main>
+    </div>
+  );
+}
